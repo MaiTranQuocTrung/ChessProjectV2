@@ -21,6 +21,7 @@ I have decided to recompile the program to a negamax framework and rework all of
 - MVV-LVA sorted moves
 - Iterative deepening first move
 - TT moves
+- History Heuristics
 - 2 Killer moves
 - PST
 
