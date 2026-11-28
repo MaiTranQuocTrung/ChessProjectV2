@@ -16,6 +16,7 @@ I have decided to recompile the program to a negamax framework and rework all of
 - Aspiration window (+/- 35 window size)
 - Check extension
 - Principal Variation Search
+- Late Move Pruning
 
 ### Move Ordering
 - MVV-LVA sorted moves
