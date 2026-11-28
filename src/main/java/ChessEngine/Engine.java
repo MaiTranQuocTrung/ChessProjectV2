@@ -103,7 +103,7 @@ public class Engine{
             long timeElapsed = Duration.between(starts, end).toMillis();
             long nps = (long)(TOTAL_NODES / Math.max(timeElapsed / 1000.0, 0.001));
 
-            System.out.printf("Depth: %-2d | Time: %-5d | NPS: %-7d | Eval: %6.2f | Result Depth: %-2d | Line: %s%n",
+            System.err.printf("Depth: %-2d | Time: %-5d | NPS: %-7d | Eval: %6.2f | Result Depth: %-2d | Line: %s%n",
                     depth,
                     timeElapsed,
                     nps,
@@ -257,6 +257,19 @@ public class Engine{
             return new MinimaxInfo(staticEval,null);
         }
 
+        // Futility pruning: Your score is so bad that it has no chance of improving alpha
+        /*
+            futility when:
+            - not in check
+            - depth <= 3 (near leaf)
+            - not in mate sequence
+            - the score + margin can't raise alpha
+            - null window move
+         */
+        boolean isFutile = !isKingAttacked && depth <=3
+                && Math.abs(alpha) < MATE_BOUND
+                && staticEval + 100 + 100 * depth <= alpha && beta - alpha == 1;
+
         //Null move pruning
         // If you skip a turn and still manage to obtain a beta cutoff then we don't need to search further
         if (depth > 2  && beta <= staticEval
@@ -299,6 +312,12 @@ public class Engine{
 
             // is the move a checking one
             boolean givesCheck = board.isKingAttacked();
+
+            //futility pruning
+            if(isFutile && isQuiet && moveCounter > 0 && !givesCheck){
+                nnueEval.undoMove(board);
+                continue;
+            }
 
             /*
              Move extension:
