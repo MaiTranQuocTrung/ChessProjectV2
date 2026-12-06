@@ -79,12 +79,9 @@ public class Helper {
         }
 
         //Transposition value
-        if (transpositionTable.containsKey(board.getZobristKey())){
-            TranspositionTable.Entry node = transpositionTable.getEntry(board.getZobristKey());
-            Move TT_move = node.move;
-            if(move.equals(TT_move)){
+        TranspositionTable.Entry node = transpositionTable.getEntry(board.getZobristKey());
+        if (node != null && move.equals(node.move)){
                 return 50000 + node.depth;
-            }
         }
         // Promotion Handling
         if (move.getPromotion() == Piece.WHITE_QUEEN || move.getPromotion() == Piece.BLACK_QUEEN) {
