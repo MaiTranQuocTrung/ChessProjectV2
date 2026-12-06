@@ -5,7 +5,6 @@ import com.github.bhlangonijr.chesslib.PieceType;
 import com.github.bhlangonijr.chesslib.move.Move;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 
 /*
@@ -41,22 +40,23 @@ public class Engine{
     // Search debug info
     int TOTAL_PRUNES;
     int TOTAL_NODES;
+    private final int[] evalStack = new int[128];
+    // PV line info
+    private final Move[][] pv = new Move[128][128];
+    private final int[] pvLength = new int[128];
 
     public static class MinimaxInfo{
         public int state_value;
         public Move move;
-        public List<Move> main_line;
         public int depth;
 
         public MinimaxInfo(int state_value, Move move) {
-            this(state_value, move, null, 0);
+            this(state_value, move, 0);
         }
 
-        // Used to store the line the engine found
-        public MinimaxInfo(int state_value, Move move, List<Move>main_line, int depth) {
+        public MinimaxInfo(int state_value, Move move, int depth) {
             this.state_value = state_value;
             this.move = move;
-            this.main_line = main_line != null ? main_line : new ArrayList<>();
             this.depth = depth;
         }
     }
@@ -104,13 +104,19 @@ public class Engine{
             long timeElapsed = Duration.between(starts, end).toMillis();
             long nps = (long)(TOTAL_NODES / Math.max(timeElapsed / 1000.0, 0.001));
 
+            // Principal variation of the search that just finished, read from the PV table
+            StringBuilder pvLine = new StringBuilder();
+            for (int i = 0; i < pvLength[0]; i++) {
+                pvLine.append(pv[0][i]).append(' ');
+            }
+
             System.err.printf("Depth: %-2d | Time: %-5d | NPS: %-7d | Eval: %6.2f | Result Depth: %-2d | Line: %s%n",
                     depth,
                     timeElapsed,
                     nps,
                     (float)currChoice.state_value/100,
                     currChoice.depth,
-                    currChoice.main_line
+                    pvLine
             );
 
             if (currChoice.move != null) {
@@ -207,6 +213,8 @@ public class Engine{
 
     private MinimaxInfo Search(Board board, int alpha, int beta, int depth, int ply, SearchManager timeManager, int numExtension) {
         TOTAL_NODES++;
+        // Empty PV for this node: must happen before any return so the parent never reads a stale line
+        pvLength[ply] = ply;
 
         if (depth <= 0) {
             int score = QSearch(board, alpha, beta, ply);
@@ -232,15 +240,14 @@ public class Engine{
         if (entry != null && entry.depth >= depth && ply > 0) {
             int entryValue = scoreFromTT(entry.value, ply);
             Move entryMove = entry.move;
-            List<Move> entryLine = entry.mainLine;
             int entryDepth = entry.depth;
             // Adjust the bestValue based on the flag
             if (entry.flag == FLAG.EXACT) {
-                return new MinimaxInfo(entryValue, entryMove, entryLine, entryDepth);
+                return new MinimaxInfo(entryValue, entryMove, entryDepth);
             } else if (entry.flag == FLAG.LOWER && entryValue >= beta) {
-                return new MinimaxInfo(entryValue, entryMove, entryLine, entryDepth);
+                return new MinimaxInfo(entryValue, entryMove, entryDepth);
             } else if (entry.flag == FLAG.UPPER && entryValue <= alpha) {
-                return new MinimaxInfo(entryValue, entryMove, entryLine, entryDepth);
+                return new MinimaxInfo(entryValue, entryMove, entryDepth);
             }
         }
 
@@ -249,6 +256,13 @@ public class Engine{
         // Evaluated once, shared by reverse futility pruning and null move pruning
         int staticEval = nnueEval.positionalEvaluation(board);
 
+        /*// is the position improving:
+        evalStack[ply] = isKingAttacked ? Integer.MIN_VALUE : staticEval;
+        boolean improving = !isKingAttacked && ply >= 2
+                && evalStack[ply - 2] != Integer.MIN_VALUE
+                && staticEval > evalStack[ply - 2];
+
+         */
         //Reverse Futility Pruning
         int futilityMargin = 150 * depth;
         //If your score is so good you can take a big hit and still get the beta cutoff (exclusive), no need to search deeper
@@ -275,7 +289,7 @@ public class Engine{
         // If you skip a turn and still manage to obtain a beta cutoff then we don't need to search further
         if (depth > 2  && beta <= staticEval
                 && !isKingAttacked && boardHelper.nullMovePruning(board)
-                ){
+        ){
             // stockfish style reduction
             int R = 3 + depth / 4 + Math.min((staticEval - beta) / 200, 3);
             nnueEval.doNullMove(board);
@@ -299,9 +313,6 @@ public class Engine{
         // history heuristics quiet track
         Move[] quietsTried = new Move[64];
         int quietCount = 0;
-
-        //Calculated line
-        List<Move> bestLine = new ArrayList<>();
 
         // Main search loop
         for (Move move : moveGenerator(board, false, ply)) {
@@ -357,6 +368,11 @@ public class Engine{
                         && !givesCheck && beta - alpha == 1){
                     // Use ethereal's: 0.99 + ln(depth) * ln(moves) / 3.14
                     reduction = (int) (0.75 + Math.log(depth) * Math.log(moveCounter) / 2.25);
+                    /*if(!improving){
+                        reduction++;
+                    }
+
+                     */
                     reduction = Math.clamp(reduction, 0, depth - 2);
                 }
                 childInfo = Search(board, - alpha - 1, -alpha, depth - 1 + extension - reduction, ply + 1, timeManager, numExtension + extension);
@@ -386,12 +402,15 @@ public class Engine{
                 bestValue = score;
                 bestMove = move;
 
-                bestLine.clear();
-                bestLine.add(move);
-                bestLine.addAll(childInfo.main_line);
                 // We found a new highest valued move in the position. Record it for future pruning
                 if (score > alpha) {
                     alpha = score;
+                    // PV: this move followed by the child's PV
+                    pv[ply][ply] = move;
+                    for (int i = ply + 1; i < pvLength[ply + 1]; i++) {
+                        pv[ply][i] = pv[ply + 1][i];
+                    }
+                    pvLength[ply] = pvLength[ply + 1];
                 }
             }
             // Beta cutoff, the tree is pruned, no further nodes will be explored
@@ -436,8 +455,8 @@ public class Engine{
         } else {
             flag = FLAG.UPPER;
         }
-        TT.store(board.getZobristKey(),  depth, scoreToTT(bestValue, ply), flag, bestMove, bestLine);
-        return new MinimaxInfo(bestValue, bestMove, bestLine, depth);
+        TT.store(board.getZobristKey(),  depth, scoreToTT(bestValue, ply), flag, bestMove);
+        return new MinimaxInfo(bestValue, bestMove, depth);
     }
 
     // Mate scores count plies from the root of the search, but a stored position can be reached again at another ply
