@@ -14,12 +14,15 @@ Search:
 - Transposition table (move ordering + reuse positions)
 - Q search
 - Check search extension
+- LMR
+- History Heuristics
 - MVV-LVA sorted moves
 - 2 Killer moves
 - Iterative deepening (time constraint + move ordering)
 - Null move pruning
 - Aspiration Window
 - Reverse Futility Pruning
+- Futility Pruning
 - PVS
 Evaluation:
 - NNUE (768 -> 1024)x2 -> 1 trained on Stockfish evaluations of Lichess positions (NNUEEval)
@@ -38,8 +41,6 @@ public class Engine{
     // Search debug info
     int TOTAL_PRUNES;
     int TOTAL_NODES;
-    // Null move pruning reduction rate
-    int R = 2;
 
     public static class MinimaxInfo{
         public int state_value;
@@ -253,7 +254,7 @@ public class Engine{
         //If your score is so good you can take a big hit and still get the beta cutoff (exclusive), no need to search deeper
         //Only apply when we are at a relatively lower depths, at deeper depths there are more tactical nuances
         if (depth < 6 && staticEval - futilityMargin > beta
-                && !isKingAttacked && numExtension == 0){
+                && !isKingAttacked){
             return new MinimaxInfo(staticEval,null);
         }
 
@@ -274,9 +275,11 @@ public class Engine{
         // If you skip a turn and still manage to obtain a beta cutoff then we don't need to search further
         if (depth > 2  && beta <= staticEval
                 && !isKingAttacked && boardHelper.nullMovePruning(board)
-                && numExtension == 0){
+                ){
+            // stockfish style reduction
+            int R = 3 + depth / 4 + Math.min((staticEval - beta) / 200, 3);
             nnueEval.doNullMove(board);
-            MinimaxInfo childInfo = Search(board, -beta, -(beta - 1), depth - R, ply + 1, timeManager, numExtension);
+            MinimaxInfo childInfo = Search(board, -beta, -(beta - 1), depth - 1 - R, ply + 1, timeManager, numExtension);
             int score = -childInfo.state_value;
             //Move move = childInfo.move;
             nnueEval.undoMove(board);
@@ -333,7 +336,7 @@ public class Engine{
             So search the first move at full window but narrow the window down for the other moves,
             but if we do find a better move (a move that raises the current alpha value) then we must research it at full window.
              */
-            if(moveCounter <= 1 || numExtension > 0){
+            if(moveCounter <= 1){
                 childInfo = Search(board, -beta, -alpha, depth - 1 + extension, ply + 1, timeManager, numExtension + extension);
                 score = -childInfo.state_value;
             }
@@ -350,7 +353,7 @@ public class Engine{
                     - Not PV node, so null window node
 
                  */
-                if (depth >=3 && !isKingAttacked && isQuiet && !isPawnMove
+                if (depth >= 3 && !isKingAttacked && isQuiet && !isPawnMove
                         && !givesCheck && beta - alpha == 1){
                     // Use ethereal's: 0.99 + ln(depth) * ln(moves) / 3.14
                     reduction = (int) (0.75 + Math.log(depth) * Math.log(moveCounter) / 2.25);
