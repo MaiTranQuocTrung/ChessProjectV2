@@ -254,7 +254,7 @@ public class Engine{
         //If your score is so good you can take a big hit and still get the beta cutoff (exclusive), no need to search deeper
         //Only apply when we are at a relatively lower depths, at deeper depths there are more tactical nuances
         if (depth < 6 && staticEval - futilityMargin > beta
-                && !isKingAttacked && numExtension == 0){
+                && !isKingAttacked){
             return new MinimaxInfo(staticEval,null);
         }
 
@@ -275,7 +275,7 @@ public class Engine{
         // If you skip a turn and still manage to obtain a beta cutoff then we don't need to search further
         if (depth > 2  && beta <= staticEval
                 && !isKingAttacked && boardHelper.nullMovePruning(board)
-                && numExtension == 0){
+                ){
             // stockfish style reduction
             int R = 3 + depth / 4 + Math.min((staticEval - beta) / 200, 3);
             nnueEval.doNullMove(board);
