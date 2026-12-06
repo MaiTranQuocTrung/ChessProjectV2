@@ -336,7 +336,7 @@ public class Engine{
             So search the first move at full window but narrow the window down for the other moves,
             but if we do find a better move (a move that raises the current alpha value) then we must research it at full window.
              */
-            if(moveCounter <= 1 || numExtension > 0){
+            if(moveCounter <= 1){
                 childInfo = Search(board, -beta, -alpha, depth - 1 + extension, ply + 1, timeManager, numExtension + extension);
                 score = -childInfo.state_value;
             }
