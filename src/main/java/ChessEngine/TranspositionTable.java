@@ -23,15 +23,13 @@ public class TranspositionTable {
         int value;
         FLAG flag;
         Move move;
-        List<Move> mainLine;
 
-        public Entry(long key, int depth, int value, FLAG flag, Move move, List<Move> mainLine){
+        public Entry(long key, int depth, int value, FLAG flag, Move move){
             this.key = key;
             this.depth = depth;
             this.value = value;
             this.flag = flag;
             this.move = move;
-            this.mainLine = mainLine;
         }
     }
     //clearing table
@@ -66,7 +64,7 @@ public class TranspositionTable {
     }
 
     //storing data
-    public void store(long key, int depth, int value, FLAG flag, Move move, List<Move> mainLine){
+    public void store(long key, int depth, int value, FLAG flag, Move move){
         int index = index(key);
         Entry oldEntry = table[index];
 
@@ -74,7 +72,7 @@ public class TranspositionTable {
             if (oldEntry == null){
                 size++;
             }
-            table[index] = new Entry(key,depth,value,flag,move,mainLine);
+            table[index] = new Entry(key,depth,value,flag,move);
         }
     }
 
