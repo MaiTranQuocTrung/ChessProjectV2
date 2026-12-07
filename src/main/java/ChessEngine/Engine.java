@@ -253,6 +253,12 @@ public class Engine{
 
         //Pruning params
         boolean isKingAttacked = board.isKingAttacked();
+
+        // Internal Iterative Reduction:
+        // Just reduce depth if no move is found in TT, probably a bad branch
+        if(depth >= 5 && !isKingAttacked && (entry == null || entry.move == null)){
+            depth--;
+        }
         // Evaluated once, shared by reverse futility pruning and null move pruning
         int staticEval = nnueEval.positionalEvaluation(board);
 
@@ -371,7 +377,6 @@ public class Engine{
                     /*if(!improving){
                         reduction++;
                     }
-
                      */
                     reduction = Math.clamp(reduction, 0, depth - 2);
                 }
