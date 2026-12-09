@@ -40,7 +40,7 @@ public class Engine{
     // Search debug info
     int TOTAL_PRUNES;
     int TOTAL_NODES;
-    private final int[] evalStack = new int[128];
+    //private final int[] evalStack = new int[128];
     // PV line info
     private final Move[][] pv = new Move[128][128];
     private final int[] pvLength = new int[128];
@@ -322,13 +322,17 @@ public class Engine{
         // history heuristics quiet track
         Move[] quietsTried = new Move[64];
         int quietCount = 0;
+        // capture hh
+        Move[] capturesTried = new Move[64];
+        int captureCount = 0;
 
         // Main search loop
         for (Move move : moveGenerator(board, false, ply)) {
             if (!board.isMoveLegal(move, true)) continue;
             anyLegal = true;
             // check move type
-            boolean isQuiet = !boardHelper.isCapture(board, move) && move.getPromotion() == Piece.NONE;
+            boolean isCapture = boardHelper.isCapture(board, move);
+            boolean isQuiet = !isCapture && move.getPromotion() == Piece.NONE;
             boolean isPawnMove = board.getPiece(move.getFrom()).getPieceType() == PieceType.PAWN;
 
             nnueEval.doMove(board, move);
@@ -425,14 +429,18 @@ public class Engine{
             if (score >= beta) {
                 TOTAL_PRUNES++;
                 // add history heuristics here
+                int side = board.getSideToMove().ordinal();
+                int bonus = Math.min(depth * depth, 6000);
                 if (isQuiet) {
+                    /*
                     int side = board.getSideToMove().ordinal();
                     int bonus = Math.min(depth * depth, 6000);
-                    boardHelper.updateHistory(side, move, bonus);
+                     */
+                    boardHelper.updateHistory(side, move, bonus, false);
 
                     // malus for quiets that were tried and failed
                     for (int i = 0; i < quietCount; i++) {
-                        boardHelper.updateHistory(side, quietsTried[i], -bonus);
+                        boardHelper.updateHistory(side, quietsTried[i], -bonus, false);
                     }
 
                     /*
@@ -444,10 +452,19 @@ public class Engine{
                     }
 
                 }
+                else if (isCapture) {
+                    boardHelper.updateHistory(side, move, bonus, true);
+                    for (int i = 0; i < captureCount; i++) {
+                        boardHelper.updateHistory(side, capturesTried[i], -bonus, true);
+                    }
+                }
                 break;
             }
             if (isQuiet && quietCount < quietsTried.length) {
                 quietsTried[quietCount++] = move;
+            }
+            if (isCapture && captureCount < capturesTried.length) {
+                capturesTried[captureCount++] = move;
             }
         }
         if (!anyLegal) {
