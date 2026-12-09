@@ -237,7 +237,9 @@ public class Engine{
 
         // Transposition table lookup
         TranspositionTable.Entry entry = TT.getEntry(board.getZobristKey());
-        if (entry != null && entry.depth >= depth && ply > 0) {
+        // Add pv node condition, we should only return early if non-pv (less important nodes)
+        if (entry != null && entry.depth >= depth && ply > 0
+                && beta - alpha == 1) {
             int entryValue = scoreFromTT(entry.value, ply);
             Move entryMove = entry.move;
             int entryDepth = entry.depth;
@@ -315,6 +317,7 @@ public class Engine{
         int bestValue = -Integer.MAX_VALUE;
         Move bestMove = null;
         boolean anyLegal = false;
+        int originalAlpha = alpha;
 
         // history heuristics quiet track
         Move[] quietsTried = new Move[64];
@@ -455,7 +458,7 @@ public class Engine{
         FLAG flag;
         if (bestValue >= beta) {
             flag = FLAG.LOWER;
-        } else if (bestValue > alpha) {
+        } else if (bestValue > originalAlpha) {
             flag = FLAG.EXACT;
         } else {
             flag = FLAG.UPPER;
