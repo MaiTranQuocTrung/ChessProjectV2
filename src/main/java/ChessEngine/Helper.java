@@ -14,16 +14,29 @@ public class Helper {
     public Move [][] killerMoves = new Move[2][100];
     // History heuristic
     public final int[][][] history = new int[2][64][64];
+    //History heuristic for capture moves
+    public final int[][][] captureHistory = new int[2][64][64];
     //fetching iterative deepening move
     public void iterativeDeepeningMove(Move move){
         this.idMove = move;
     }
 
-    //history h
-    public void updateHistory(int side, Move m, int bonus) {
-        int from = m.getFrom().ordinal(), to = m.getTo().ordinal();
-        int h = history[side][from][to];
-        history[side][from][to] = h + bonus - h * Math.abs(bonus) / 6000;
+    private int updateHistoryValue(int h, int bonus) {
+        return h + bonus - h * Math.abs(bonus) / 6000;
+    }
+
+    public void updateHistory(int side, Move m, int bonus, boolean isCapture) {
+
+        int from = m.getFrom().ordinal();
+        int to = m.getTo().ordinal();
+
+        if (isCapture) {
+            int h = captureHistory[side][from][to];
+            captureHistory[side][from][to] = updateHistoryValue(h, bonus);
+        } else {
+            int h = history[side][from][to];
+            history[side][from][to] = updateHistoryValue(h, bonus);
+        }
     }
 
     //Null move pruning
@@ -72,12 +85,10 @@ public class Helper {
     // Calculating the value of each moves according to MVV-LVA but checking TT moves first + valuing promotions and checks
     //Ordering scheme as such ID Move > TT move > MVV-LVA > Promotion > Killer 1 > Killer 2 > PST
     private int calculateMoveValue(Board board, Move move, TranspositionTable transpositionTable, int ply){
-
         //ID value should always be looked at first but only at root node
         if (ply == 0 && move.equals(idMove)) {
             return 60000;
         }
-
         //Transposition value
         TranspositionTable.Entry node = transpositionTable.getEntry(board.getZobristKey());
         if (node != null && move.equals(node.move)){
@@ -87,31 +98,38 @@ public class Helper {
         if (move.getPromotion() == Piece.WHITE_QUEEN || move.getPromotion() == Piece.BLACK_QUEEN) {
             return 35000;
         }
+        // move info
+        int side = board.getSideToMove().ordinal();
+        int from = move.getFrom().ordinal();
+        int to = move.getTo().ordinal();
         //Capture move ordering
         if(isCapture(board,move)){
-            return 30000 + MVV_LVA(board,move);
+            return 30000 + MVV_LVA(board,move) + captureHistory[side]
+                    [from][to];
         }
         //Quiet move ordering
         else {
-            int quietScore = 0;
+            int quietScore;
             //Killer moves
             if (killerMoves[0][ply] != null && move.equals(killerMoves[0][ply])) {
-                //quietScore = 9000;
                 return 9000;
             }
 
             if (killerMoves[1][ply] != null && move.equals(killerMoves[1][ply])) {
-                //quietScore = 7000;
                 return 7000;
             }
-            quietScore = PST(board, move) + history[board.getSideToMove().ordinal()]
-                    [move.getFrom().ordinal()][move.getTo().ordinal()];
+            quietScore = PST(board, move) + history[side]
+                    [from][to];
             return quietScore;
         }
     }
 
     //Move ordering move Q-search
     private int calculateCaptureMoveValue(Board board, Move move,TranspositionTable transpositionTable){
+        // move info
+        int side = board.getSideToMove().ordinal();
+        int from = move.getFrom().ordinal();
+        int to = move.getTo().ordinal();
         // TT values are good
         int score = 0;
         if (transpositionTable.containsKey(board.getZobristKey())){
@@ -125,7 +143,7 @@ public class Helper {
         if (move.getPromotion() == Piece.WHITE_QUEEN || move.getPromotion() == Piece.BLACK_QUEEN) {
             score += 2000; // Promotions are highly prioritized
         }
-        score += 3000 + MVV_LVA(board, move);
+        score += 3000 + MVV_LVA(board, move) + captureHistory[side][from][to];
         return score;
     }
 
@@ -142,7 +160,7 @@ public class Helper {
         // Getting the values of attacker and victim
         int origin_piece_value = simpleEval.pieceWorthMg(origin_piece_type);
         int destination_piece_value = simpleEval.pieceWorthMg(destination_piece_type);
-        return destination_piece_value - origin_piece_value;
+        return destination_piece_value * 10 - origin_piece_value;
     }
 
     private int PST(Board board, Move move){
@@ -191,9 +209,12 @@ public class Helper {
 
     //clear history
     public void clearHistory() {
-        for (int s = 0; s < 2; s++)
-            for (int f = 0; f < 64; f++)
+        for (int s = 0; s < 2; s++) {
+            for (int f = 0; f < 64; f++) {
                 java.util.Arrays.fill(history[s][f], 0);
+                java.util.Arrays.fill(captureHistory[s][f], 0);
+            }
+        }
     }
 
     // clear killers
