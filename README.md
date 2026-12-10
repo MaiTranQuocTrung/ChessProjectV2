@@ -11,12 +11,13 @@ I have decided to recompile the program to a negamax framework and rework all of
 - Transposition table (reuse values from ID and move ordering)
 - Quiescence search
 - Iterative deepening
-- Null move pruning (R=2)
+- Null move pruning 
 - Reverse futility pruning (150 × depth margin)
+- Futility Pruning
 - Aspiration window (+/- 35 window size)
 - Check extension
 - Principal Variation Search
-- Late Move Pruning
+- Late Move Reduction
 
 ### Move Ordering
 - MVV-LVA sorted moves
