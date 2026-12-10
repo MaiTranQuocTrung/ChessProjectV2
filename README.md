@@ -1,3 +1,6 @@
+[![Lichess Blitz](https://lichess-shield.vercel.app/api?username=KingBobIV&format=blitz)](https://lichess.org/@/KingBobIV)
+[![Lichess Rapid](https://lichess-shield.vercel.app/api?username=KingBobIV&format=rapid)](https://lichess.org/@/KingBobIV)
+[![Lichess Rapid](https://lichess-shield.vercel.app/api?username=KingBobIV&format=classical)](https://lichess.org/@/KingBobIV)
 # ChessEngine (King Bob IV)
 
 A personal deep dive into chess programming. This is my second attempt at writing a chess engine. My first attempt was using a traditional minimax implementation which turned out to be super complicated down the line.
