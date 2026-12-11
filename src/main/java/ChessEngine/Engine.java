@@ -90,13 +90,21 @@ public class Engine{
                 currChoice = Search(board, alpha, beta, depth, 0, timeManager, 0);
                 int score = currChoice.state_value;
 
-                if (currChoice.move == null && timeManager.shouldCancel()) break; // aborted, result is garbage
-                if (alpha < score && score < beta) break;
+                if (currChoice.move == null && timeManager.shouldCancel()) break;
 
-                if (score <= alpha) {   // failed low
+                // if in the window search is completed as expected
+                if (alpha < score && score < beta) {
+                    break;
+                }
+
+                if (score <= alpha) {
                     alpha = (score <= -MATE_BOUND || aspirationWindow >= 400) ? -MATE_SCORE : score - aspirationWindow;
-                } else {                // failed high: keep the move that beat beta (e.g. the mating move)
-                    if (currChoice.move != null) bestChoice = currChoice;
+                }
+                else {
+                    //record the move if it's a mate in beta cutoff if it's not a mate, no matter how good it is don't
+                    if (currChoice.move != null && score >= MATE_BOUND){
+                        bestChoice = currChoice;
+                    }
                     beta = (score >= MATE_BOUND || aspirationWindow >= 400) ? MATE_SCORE : score + aspirationWindow;
                 }
                 aspirationWindow *= 2;
@@ -509,7 +517,7 @@ public class Engine{
 
     public static void main(String[] args){
         Board board = new Board();
-        //board.loadFromFen("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2");
+        //board.loadFromFen("rn1k3r/1b1q1ppp/p2P4/2B2p2/8/1QNBR3/PP3PPP/2R3K1 w - - 1 0");
         Engine myEngine = new Engine();
 
         MinimaxInfo engine_choice;
