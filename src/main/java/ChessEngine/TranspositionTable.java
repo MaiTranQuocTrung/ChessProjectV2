@@ -50,12 +50,17 @@ public class TranspositionTable {
     }
 
     // Get entry from table
-    public Entry getEntry(long key){
+    /*public Entry getEntry(long key){
         int index = index(key);
         if(containsKey(key)){
             return table[index];
         }
         return null;
+    }
+     */
+    public Entry getEntry(long key) {
+        Entry entry = table[index(key)];
+        return entry != null && entry.key == key ? entry : null;
     }
 
     // Get the percentage filled
