@@ -82,22 +82,24 @@ public class Engine{
             TOTAL_NODES = 0;
             Instant starts = Instant.now();
             int aspirationWindow = 35;
+            int alpha = bestChoice != null ? bestChoice.state_value - aspirationWindow : -MATE_SCORE;
+            int beta  = bestChoice != null ? bestChoice.state_value + aspirationWindow :  MATE_SCORE;
             MinimaxInfo currChoice;
 
             while (true) {
-                int alpha = bestChoice != null ? bestChoice.state_value - aspirationWindow : -MATE_SCORE;
-                int beta = bestChoice != null ? bestChoice.state_value + aspirationWindow : MATE_SCORE;
-
                 currChoice = Search(board, alpha, beta, depth, 0, timeManager, 0);
-
-                // If score is inside the window (aka. alpha < score < beta) then we can proceed to next depth
                 int score = currChoice.state_value;
-                if(alpha < score && score < beta){
-                    break;
-                }
-                //Widen the window
-                aspirationWindow *= 2;
 
+                if (currChoice.move == null && timeManager.shouldCancel()) break; // aborted, result is garbage
+                if (alpha < score && score < beta) break;
+
+                if (score <= alpha) {   // failed low
+                    alpha = (score <= -MATE_BOUND || aspirationWindow >= 400) ? -MATE_SCORE : score - aspirationWindow;
+                } else {                // failed high: keep the move that beat beta (e.g. the mating move)
+                    if (currChoice.move != null) bestChoice = currChoice;
+                    beta = (score >= MATE_BOUND || aspirationWindow >= 400) ? MATE_SCORE : score + aspirationWindow;
+                }
+                aspirationWindow *= 2;
             }
 
             Instant end = Instant.now();
@@ -276,7 +278,7 @@ public class Engine{
         //If your score is so good you can take a big hit and still get the beta cutoff (exclusive), no need to search deeper
         //Only apply when we are at a relatively lower depths, at deeper depths there are more tactical nuances
         if (depth < 6 && staticEval - futilityMargin > beta
-                && !isKingAttacked){
+                && !isKingAttacked && Math.abs(beta) < MATE_BOUND){
             return new MinimaxInfo(staticEval,null);
         }
 
@@ -307,8 +309,7 @@ public class Engine{
             nnueEval.undoMove(board);
             // Beta cutoff, return the score immediately
             if (score >= beta){
-                //TT.store(board.getZobristKey(), depth, scoreToTT(score, ply), FLAG.LOWER, move, null);
-                return new MinimaxInfo(score,null);
+                return new MinimaxInfo(score >= MATE_BOUND ? beta : score, null);
             }
         }
 
