@@ -6,6 +6,7 @@ import com.github.bhlangonijr.chesslib.move.Move;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import static ChessEngine.EngineParameters.*;
 
 /*
 Search:
@@ -81,7 +82,7 @@ public class Engine{
         while (depth <= 64) {
             TOTAL_NODES = 0;
             Instant starts = Instant.now();
-            int aspirationWindow = 35;
+            int aspirationWindow = ASPIRATION_WINDOW;
             int alpha = bestChoice != null ? bestChoice.state_value - aspirationWindow : -MATE_SCORE;
             int beta  = bestChoice != null ? bestChoice.state_value + aspirationWindow :  MATE_SCORE;
             MinimaxInfo currChoice;
@@ -268,7 +269,7 @@ public class Engine{
 
         // Internal Iterative Reduction:
         // Just reduce depth if no move is found in TT, probably a bad branch
-        if(depth >= 5 && !isKingAttacked && (entry == null || entry.move == null)){
+        if(depth >= IIR_DEPTH && !isKingAttacked && (entry == null || entry.move == null)){
             depth--;
         }
         // Evaluated once, shared by reverse futility pruning and null move pruning
@@ -282,10 +283,10 @@ public class Engine{
 
          */
         //Reverse Futility Pruning
-        int futilityMargin = 150 * depth;
+        int futilityMargin = EngineParameters.RFP_MARGIN * depth;
         //If your score is so good you can take a big hit and still get the beta cutoff (exclusive), no need to search deeper
         //Only apply when we are at a relatively lower depths, at deeper depths there are more tactical nuances
-        if (depth < 6 && staticEval - futilityMargin > beta
+        if (depth < RFP_DEPTH && staticEval - futilityMargin > beta
                 && !isKingAttacked && Math.abs(beta) < MATE_BOUND){
             return new MinimaxInfo(staticEval,null);
         }
@@ -299,17 +300,20 @@ public class Engine{
             - the score + margin can't raise alpha
             - null window move
          */
-        boolean isFutile = !isKingAttacked && depth <=3
+        boolean isFutile = !isKingAttacked && depth <= FP_DEPTH
                 && Math.abs(alpha) < MATE_BOUND
-                && staticEval + 100 + 100 * depth <= alpha && beta - alpha == 1;
+                && staticEval + FP_BASE_MARGIN + FP_DEPTH_MARGIN * depth <= alpha && beta - alpha == 1;
 
         //Null move pruning
         // If you skip a turn and still manage to obtain a beta cutoff then we don't need to search further
-        if (depth > 2  && beta <= staticEval
+        if (depth > NMP_DEPTH  && beta <= staticEval
                 && !isKingAttacked && boardHelper.nullMovePruning(board)
         ){
             // stockfish style reduction
-            int R = 3 + depth / 4 + Math.min((staticEval - beta) / 200, 3);
+            //int R = 3 + depth / 4 + Math.min((staticEval - beta) / 200, 3);
+            int R = NMP_BASE
+                    + depth / NMP_DEPTH_DIVISOR
+                    + Math.min((staticEval - beta) / NMP_EVAL_DIVISOR, NMP_EVAL_CAP);
             nnueEval.doNullMove(board);
             MinimaxInfo childInfo = Search(board, -beta, -(beta - 1), depth - 1 - R, ply + 1, timeManager, numExtension);
             int score = -childInfo.state_value;
@@ -386,10 +390,12 @@ public class Engine{
                     - Not PV node, so null window node
 
                  */
-                if (depth >= 3 && !isKingAttacked && isQuiet && !isPawnMove
+                if (depth >= LMR_DEPTH && !isKingAttacked && isQuiet && !isPawnMove
                         && !givesCheck && beta - alpha == 1){
                     // Use ethereal's: 0.99 + ln(depth) * ln(moves) / 3.14
-                    reduction = (int) (0.75 + Math.log(depth) * Math.log(moveCounter) / 2.25);
+                    double base = LMR_BASE / 100.0;
+                    double divisor = LMR_DIVISOR / 100.0;
+                    reduction = (int) (base + Math.log(depth) * Math.log(moveCounter) / divisor);
                     /*if(!improving){
                         reduction++;
                     }
@@ -517,7 +523,7 @@ public class Engine{
 
     public static void main(String[] args){
         Board board = new Board();
-        //board.loadFromFen("rn1k3r/1b1q1ppp/p2P4/2B2p2/8/1QNBR3/PP3PPP/2R3K1 w - - 1 0");
+        //board.loadFromFen("1k6/p5R1/r1p1R2p/B5pP/2P5/8/PP3PP1/2K5 w - - 0 34");
         Engine myEngine = new Engine();
 
         MinimaxInfo engine_choice;
