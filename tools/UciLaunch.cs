@@ -1,10 +1,12 @@
 using System;
 using System.Diagnostics;
-using System.Text;
+using System.IO;
 using System.Threading;
 
 // OpenBench keeps only this executable. The jar is copied to a fixed path
 // by the Makefile before the build directory is deleted.
+// Streams are copied as bytes. Console.ReadLine/WriteLine share one lock and
+// stall the engine when both sides of the pipe are busy.
 class UciLaunch
 {
     static int Main(string[] args)
@@ -18,48 +20,49 @@ class UciLaunch
         psi.RedirectStandardInput = true;
         psi.RedirectStandardOutput = true;
         psi.RedirectStandardError = true;
-        psi.StandardOutputEncoding = new UTF8Encoding(false);
-        psi.StandardErrorEncoding = new UTF8Encoding(false);
 
         Process process = Process.Start(psi);
-        var stdoutThread = new Thread(() =>
-        {
-            string read;
-            while ((read = process.StandardOutput.ReadLine()) != null)
-            {
-                Console.Out.WriteLine(read);
-                Console.Out.Flush();
-            }
-        });
-        stdoutThread.IsBackground = true;
-        stdoutThread.Start();
-        var stderrThread = new Thread(() =>
-        {
-            while (process.StandardError.ReadLine() != null)
-            {
-            }
-        });
-        stderrThread.IsBackground = true;
-        stderrThread.Start();
+        Stream childIn = process.StandardInput.BaseStream;
+        Stream childOut = process.StandardOutput.BaseStream;
+        Stream childErr = process.StandardError.BaseStream;
 
-        if (args.Length > 0 && args[0] == "bench")
-        {
-            process.WaitForExit();
-            stdoutThread.Join();
-            stderrThread.Join();
-            return process.ExitCode;
-        }
+        Thread toChild = new Thread(() => Copy(Console.OpenStandardInput(), childIn));
+        Thread toParent = new Thread(() => Copy(childOut, Console.OpenStandardOutput()));
+        Thread drainErr = new Thread(() => Copy(childErr, Stream.Null));
+        toChild.IsBackground = true;
+        toParent.IsBackground = true;
+        drainErr.IsBackground = true;
+        toChild.Start();
+        toParent.Start();
+        drainErr.Start();
 
-        string line;
-        while ((line = Console.In.ReadLine()) != null)
-        {
-            process.StandardInput.WriteLine(line);
-            process.StandardInput.Flush();
-        }
-        process.StandardInput.Close();
         process.WaitForExit();
-        stdoutThread.Join();
-        stderrThread.Join();
+        toParent.Join();
+        drainErr.Join();
         return process.ExitCode;
+    }
+
+    static void Copy(Stream source, Stream destination)
+    {
+        try
+        {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = source.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                destination.Write(buffer, 0, count);
+                destination.Flush();
+            }
+        }
+        catch (IOException)
+        {
+        }
+        try
+        {
+            destination.Close();
+        }
+        catch (IOException)
+        {
+        }
     }
 }
