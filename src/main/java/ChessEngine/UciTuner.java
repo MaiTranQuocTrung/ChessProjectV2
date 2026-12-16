@@ -1,7 +1,6 @@
 package ChessEngine;
 
 import com.github.bhlangonijr.chesslib.Board;
-import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.move.Move;
 
 import java.io.BufferedReader;
@@ -120,7 +119,7 @@ public class UciTuner {
     }
 
     private static void play(Engine engine, Board board, String input, PrintWriter out) {
-        long thinkTime = allocateTime(board, input);
+        long thinkTime = uciLichess.timeManagement(board, input);
         long started = System.currentTimeMillis();
         Engine.MinimaxInfo choice;
         try {
@@ -157,54 +156,6 @@ public class UciTuner {
             return "mate -" + Math.max(1, (plies + 1) / 2);
         }
         return "cp " + score;
-    }
-
-    // movetime is a fixed budget. Clock games use remaining/20 plus the increment,
-    // and never more than 80% of the time still on the clock.
-    private static long allocateTime(Board board, String input) {
-        String[] parts = input.trim().split("\\s+");
-        long movetime = -1;
-        long wtime = -1;
-        long btime = -1;
-        long winc = 0;
-        long binc = 0;
-        for (int i = 1; i < parts.length; i++) {
-            switch (parts[i]) {
-                case "movetime" -> movetime = parseLong(parts, ++i);
-                case "wtime" -> wtime = parseLong(parts, ++i);
-                case "btime" -> btime = parseLong(parts, ++i);
-                case "winc" -> winc = parseLong(parts, ++i);
-                case "binc" -> binc = parseLong(parts, ++i);
-                default -> {
-                }
-            }
-        }
-        if (movetime >= 0) {
-            return Math.max(1, movetime - 20);
-        }
-        boolean white = board.getSideToMove() == Side.WHITE;
-        long remaining = white ? wtime : btime;
-        long increment = white ? winc : binc;
-        if (remaining < 0) {
-            return 1000;
-        }
-        long budget = remaining / 20 + increment;
-        long cap = remaining * 4 / 5;
-        if (budget > cap) {
-            budget = cap;
-        }
-        return Math.max(1, budget);
-    }
-
-    private static long parseLong(String[] parts, int index) {
-        if (index >= parts.length) {
-            return 0;
-        }
-        try {
-            return Long.parseLong(parts[index]);
-        } catch (NumberFormatException ex) {
-            return 0;
-        }
     }
 
     private static void applyOption(String input) {
