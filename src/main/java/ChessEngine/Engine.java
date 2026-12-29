@@ -3,8 +3,6 @@ import com.github.bhlangonijr.chesslib.Board;
 import com.github.bhlangonijr.chesslib.Piece;
 import com.github.bhlangonijr.chesslib.PieceType;
 import com.github.bhlangonijr.chesslib.move.Move;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 
 import static ChessEngine.Helper.MATE_BOUND;
@@ -69,14 +67,20 @@ public class Engine{
     }
 
     public MinimaxInfo Think(Board board, long searchTime) {
+        return Think(board, new SearchManager(searchTime));
+    }
+
+    MinimaxInfo Think(Board board, SearchManager timeManager) {
         int depth = 1;
         MinimaxInfo bestChoice = null;
-        SearchManager timeManager = new SearchManager(searchTime);
         // An expired first iteration must still produce a legal move. Terminal
         // positions have no move and must never enter the aspiration retry loop.
         List<Move> rootMoves = board.legalMoves();
         if (rootMoves.isEmpty()) {
             return new MinimaxInfo(board.isKingAttacked() ? -MATE_SCORE : 0, null);
+        }
+        if (rootMoves.size() == 1 || timeManager.shouldCancel()) {
+            return new MinimaxInfo(0, rootMoves.get(0));
         }
         boardHelper.iterativeDeepeningMove(null);
         // Root accumulators, every move searched from here updates them incrementally
@@ -88,7 +92,7 @@ public class Engine{
 
         while (depth <= 64) {
             TOTAL_NODES = 0;
-            Instant starts = Instant.now();
+            long startNanos = System.nanoTime();
             int aspirationWindow = 35;
             int alpha = bestChoice != null ? bestChoice.state_value - aspirationWindow : -MATE_SCORE;
             int beta  = bestChoice != null ? bestChoice.state_value + aspirationWindow :  MATE_SCORE;
@@ -118,8 +122,7 @@ public class Engine{
                 aspirationWindow *= 2;
             }
 
-            Instant end = Instant.now();
-            long timeElapsed = Duration.between(starts, end).toMillis();
+            long timeElapsed = (System.nanoTime() - startNanos) / 1_000_000;
             long nps = (long)(TOTAL_NODES / Math.max(timeElapsed / 1000.0, 0.001));
 
             // Principal variation of the search that just finished, read from the PV table
@@ -142,7 +145,7 @@ public class Engine{
                 boardHelper.iterativeDeepeningMove(bestChoice.move);
             }
 
-            if (timeManager.shouldCancel()) {
+            if (currChoice.move == null || timeManager.finishIteration(currChoice.move, currChoice.state_value)) {
                 break;
             }
 

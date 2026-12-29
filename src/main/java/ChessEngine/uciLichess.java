@@ -54,10 +54,8 @@ public class uciLichess {
                         writer.write("bestmove " + openingMove + "\n");
                     }
                     else {
-                        //Get the time to search
-                        long timeSearch = timeManagement(board, input);
-                        // Running my engine
-                        Engine.MinimaxInfo engine_choice = engine.Think(board, timeSearch);
+                        SearchManager clock = SearchManager.fromUci(board.getSideToMove(), input);
+                        Engine.MinimaxInfo engine_choice = engine.Think(board, clock);
                         if (engine_choice.move == null) {
                             writer.write("bestmove 0000\n");
                             writer.flush();
@@ -103,46 +101,5 @@ public class uciLichess {
                 board.doMove(tokens[i]);
             }
         }
-    }
-
-    public static long timeManagement(Board board,String input){
-        String side;
-        String time = "10000";
-        if (board.getSideToMove() == Side.WHITE){
-            side = "wtime";
-        }
-        else{
-            side = "btime";
-        }
-        String[] inputParts = input.split(" ");
-
-        for (int i = 0; i < inputParts.length; i++){
-            if (inputParts[i].equals(side) && i + 1 < inputParts.length){
-                time = inputParts[i + 1];
-            }
-        }
-
-        // Division factor
-        long remainingTime = Long.parseLong(time);
-        int divisionFactor;
-
-        if (remainingTime > 300000) {     // More than 5 minutes
-            divisionFactor = 50;         // Very conservative
-        } else if (remainingTime > 120000) { // 2-5 minutes
-            divisionFactor = 40;
-        } else if (remainingTime > 60000) {  // 1-2 minutes
-            divisionFactor = 30;
-        } else if (remainingTime > 30000) {  // 30-60 seconds
-            divisionFactor = 25;
-        } else {                           // Less than 30 seconds
-            divisionFactor = 20;           // Use time aggressively
-        }
-
-        long timeLong = Long.parseLong(time)/divisionFactor;
-        // I don't want the bot to think pass 20 seconds
-        if (timeLong >= 20000){
-            return 20000;
-        }
-        return timeLong;
     }
 }
