@@ -58,6 +58,17 @@ public class Helper {
         }
     }
 
+    // Keep the existing LMR eligibility rules. A quiet move that recently
+    // caused cutoffs deserves a closer look, even when ordered after captures.
+    int lateMoveReduction(Side side, Move move, int ply, int depth, int moveNumber) {
+        int h = history[side.ordinal()][move.getFrom().ordinal()][move.getTo().ordinal()];
+        double reduction = 0.75 + Math.log(depth) * Math.log(moveNumber) / 2.25;
+        if (move.equals(killerMoves[0][ply]) || move.equals(killerMoves[1][ply])) {
+            reduction -= 1.0;
+        }
+        return Math.clamp((int) (reduction - h / 4000.0), 0, depth - 2);
+    }
+
     //Null move pruning
     public boolean nullMovePruning(Board board){
         if (!board.getBackup().isEmpty() && board.getBackup().getLast().getMove() == Constants.emptyMove) {

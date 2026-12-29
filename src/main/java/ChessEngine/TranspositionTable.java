@@ -10,7 +10,7 @@ public class TranspositionTable {
 
     public TranspositionTable(int mbSize) {
         // Calculate number of entries based on memory size
-        // Entry size ≈ 32 bytes (long + 4 ints + Move object + flag)
+        // Entry size â‰ˆ 32 bytes (long + 4 ints + Move object + flag)
         int numEntries = (mbSize * 1024 * 1024) / 32;
         // Round to power of 2 for efficient modulo
         int tableSize = Integer.highestOneBit(numEntries);
@@ -73,7 +73,7 @@ public class TranspositionTable {
         int index = index(key);
         Entry oldEntry = table[index];
 
-        if (oldEntry == null || replace(oldEntry,key,depth)){
+        if (oldEntry == null || replace(oldEntry,key,depth,flag)){
             if (oldEntry == null){
                 size++;
             }
@@ -81,8 +81,10 @@ public class TranspositionTable {
         }
     }
 
-    private boolean replace(Entry currEntry, long newEntryKey, int newEntryDepth){
+    private boolean replace(Entry currEntry, long newEntryKey, int newEntryDepth, FLAG newFlag){
         if (currEntry.key != newEntryKey){return true;}
-        return currEntry.depth < newEntryDepth;
+        // A completed re-search can resolve a bound at the same depth.
+        return currEntry.depth < newEntryDepth
+                || (currEntry.depth == newEntryDepth && newFlag == FLAG.EXACT);
     }
 }

@@ -35,7 +35,8 @@ public class Engine{
     private final NNUEEval nnueEval = new NNUEEval();
     // Approx 1GB TT
     private final TranspositionTable TT = new TranspositionTable(1024);
-    private static final int MAX_CHECK_EXTENSIONS = 16;
+    // Bound repeated check sequences to leave time for alternative defenses.
+    private static final int MAX_CHECK_EXTENSIONS = 4;
     // Search debug info
     int TOTAL_PRUNES;
     int TOTAL_NODES;
@@ -220,11 +221,11 @@ public class Engine{
         // is within reach, a cached move can still order moves but its score
         // cannot be shared between different clocks.
         boolean clockSensitive = Helper.isClockSensitive(board, depth, MAX_CHECK_EXTENSIONS - numExtension);
+        boolean cutProbe = ply > 0 && beta == alpha + 1;
         // Transposition table lookup
         TranspositionTable.Entry entry = TT.getEntry(board.getZobristKey());
-        // Add pv node condition, we should only return early if non-pv (less important nodes)
-        if (!clockSensitive && entry != null && entry.depth >= depth && ply > 0
-                && beta - alpha == 1) {
+        // Add pv node condition
+        if (!clockSensitive && entry != null && entry.depth >= depth && cutProbe) {
             int entryValue = Helper.scoreFromTT(entry.value, ply);
             Move entryMove = entry.move;
             int entryDepth = entry.depth;
@@ -253,12 +254,14 @@ public class Engine{
                 && staticEval > evalStack[ply - 2];
 
          */
+        // A full window needs a searched score. Static and null-move
+        // bounds are only used to answer a zero-window cutoff probe.
         //Reverse Futility Pruning
         int futilityMargin = 150 * depth;
         //If your score is so good you can take a big hit and still get the beta cutoff (exclusive), no need to search deeper
         //Only apply when we are at a relatively lower depths, at deeper depths there are more tactical nuances
         // Static margins cannot account for a draw forced by the halfmove clock.
-        if (ply > 0 && !clockSensitive && depth < 6 && staticEval - futilityMargin > beta
+        if (cutProbe && !clockSensitive && depth < 6 && staticEval - futilityMargin > beta
                 && !isKingAttacked && Math.abs(beta) < MATE_BOUND){
             return new MinimaxInfo(staticEval,null);
         }
@@ -278,7 +281,7 @@ public class Engine{
 
         //Null move pruning
         // If you skip a turn and still manage to obtain a beta cutoff then we don't need to search further
-        if (ply > 0 && depth > 2 && beta <= staticEval && !isKingAttacked
+        if (cutProbe && depth > 2 && beta <= staticEval && !isKingAttacked
                 && !clockSensitive && Math.abs(beta) < MATE_BOUND
                 && boardHelper.nullMovePruning(board)){
             // stockfish style reduction
@@ -331,9 +334,10 @@ public class Engine{
                 continue;
             }
 
+            // Search each check evasion one ply deeper while the line has extensions left.
             /*
              Move extension:
-             If our king is under attack extend the search by +1 depth but we shouldn't extend pass 16 ply because of time
+             If our king is under attack extend the search by +1 depth but we shouldn't extend pass MAX_CHECK_EXTENSIONS ply because of time
              */
             int extension = numExtension < MAX_CHECK_EXTENSIONS && isKingAttacked ? 1 : 0;
             MinimaxInfo childInfo;
@@ -364,13 +368,7 @@ public class Engine{
                  */
                 if (depth >= 3 && !isKingAttacked && isQuiet && !isPawnMove
                         && !givesCheck && beta - alpha == 1){
-                    // Use ethereal's: 0.99 + ln(depth) * ln(moves) / 3.14
-                    reduction = (int) (0.75 + Math.log(depth) * Math.log(moveCounter) / 2.25);
-                    /*if(!improving){
-                        reduction++;
-                    }
-                     */
-                    reduction = Math.clamp(reduction, 0, depth - 2);
+                    reduction = boardHelper.lateMoveReduction(board.getSideToMove().flip(), move, ply, depth, moveCounter);
                 }
                 childInfo = Search(board, - alpha - 1, -alpha, depth - 1 + extension - reduction, ply + 1, timeManager, numExtension + extension);
                 score = -childInfo.state_value;
