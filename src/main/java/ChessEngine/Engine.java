@@ -7,6 +7,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
+import static ChessEngine.Helper.MATE_BOUND;
+import static ChessEngine.Helper.MATE_SCORE;
+
 /*
 Search:
 - Alpha beta pruning
@@ -34,9 +37,7 @@ public class Engine{
     private final NNUEEval nnueEval = new NNUEEval();
     // Approx 1GB TT
     private final TranspositionTable TT = new TranspositionTable(1024);
-    private static final int MATE_SCORE = 1000000;
-    // Scores this close to MATE_SCORE are mates, the difference being the number of plies
-    private static final int MATE_BOUND = MATE_SCORE - 1000;
+    private static final int MAX_CHECK_EXTENSIONS = 16;
     // Search debug info
     int TOTAL_PRUNES;
     int TOTAL_NODES;
@@ -71,6 +72,13 @@ public class Engine{
         int depth = 1;
         MinimaxInfo bestChoice = null;
         SearchManager timeManager = new SearchManager(searchTime);
+        // An expired first iteration must still produce a legal move. Terminal
+        // positions have no move and must never enter the aspiration retry loop.
+        List<Move> rootMoves = board.legalMoves();
+        if (rootMoves.isEmpty()) {
+            return new MinimaxInfo(board.isKingAttacked() ? -MATE_SCORE : 0, null);
+        }
+        boardHelper.iterativeDeepeningMove(null);
         // Root accumulators, every move searched from here updates them incrementally
         nnueEval.reset(board);
 
@@ -140,83 +148,42 @@ public class Engine{
 
             depth++;
         }
-        return bestChoice;
+        return bestChoice != null ? bestChoice : new MinimaxInfo(0, rootMoves.get(0));
     }
 
-    // Sorting by ID move > ttMove > promotions > MVV-LVA > Killer1 > Killer 2 > PST
-    private List<Move> moveGenerator(Board board, boolean isCapture, int ply){
-        if (isCapture){
-            return boardHelper.sortMoves(board, board.pseudoLegalCaptures(), TT, ply,true);
-        }
-        return boardHelper.sortMoves(board,board.pseudoLegalMoves(), TT, ply,false);
-    }
-
-    /*
-        Quiescence Search: At cutoff depth go through every non-quiet moves from the cutoff node until
-                           there is no more captures, in terms of checks we will handle this under check extensions.
-     */
-    private int QSearch(Board board, int alpha, int beta, int ply) {
+    // Stand pat is only possible outside check with at least one legal move.
+    private int QSearch(Board board, int alpha, int beta, int ply, SearchManager timeManager) {
         TOTAL_NODES++;
-        // new check without the need for 3 fold
-        if (board.getHalfMoveCounter() >= 100 || board.isInsufficientMaterial()) {
-            return 0;
+        if (timeManager.shouldCancel()) return 0;
+        boolean inCheck = board.isKingAttacked();
+        if (Helper.isRuleDraw(board)) {
+            return inCheck && board.isMated() ? -MATE_SCORE + ply : 0;
         }
 
-        // mate: in check with no legal move (only checked positions pay for this)
-        /*boolean inCheck = board.isKingAttacked();
-        if (inCheck && !boardHelper.hasLegalMove(board)) {
-            return -MATE_SCORE + ply;
-        }*/
-
-        if (board.isKingAttacked()) {
-            // no legal evasions -> loop never runs -> mate score is returned
-            int bestValue = -MATE_SCORE + ply;
-            for (Move move : moveGenerator(board, false, Math.min(ply, 99))) {
-                if (!board.isMoveLegal(move, true)) continue;
-                nnueEval.doMove(board, move);
-                int score = -QSearch(board, -beta, -alpha, ply + 1);
-                nnueEval.undoMove(board);
-
-                if (score >= beta) {
-                    TOTAL_PRUNES++;
-                    return score;
-                }
-                if (score > bestValue) bestValue = score;
-                if (score > alpha) alpha = score;
+        int bestValue = -MATE_SCORE + ply;
+        if (!inCheck) {
+            if (!Helper.hasLegalMove(board)) return 0;
+            bestValue = nnueEval.positionalEvaluation(board);
+            if (bestValue >= beta) {
+                TOTAL_PRUNES++;
+                return bestValue;
             }
-            return bestValue;
+            alpha = Math.max(alpha, bestValue);
         }
 
-        int stand_pat = nnueEval.positionalEvaluation(board);
-        int bestValue = stand_pat;
-
-        // position's too good teh opponent won't play this so cutoff
-        if (stand_pat >= beta) {
-            TOTAL_PRUNES++;
-            return stand_pat;
-        }
-        // A capture only matters if it beats alpha (update alpha based on standpat)
-        if (alpha < stand_pat) {
-            alpha = stand_pat;
-        }
-
-        for (Move move : moveGenerator(board, true, ply)) {
+        // A checked side must search every evasion. No legal evasion leaves the mate score.
+        for (Move move : boardHelper.generateMoves(board, TT, ply, !inCheck)) {
             if (!board.isMoveLegal(move, true)) continue;
             nnueEval.doMove(board, move);
-            int score = -QSearch(board, -beta, -alpha, ply + 1);
+            int score = -QSearch(board, -beta, -alpha, ply + 1, timeManager);
             nnueEval.undoMove(board);
-
+            if (timeManager.shouldCancel()) return 0;
             if (score >= beta) {
                 TOTAL_PRUNES++;
                 return score;
             }
-
-            if (score > bestValue){
-                bestValue = score;
-            }
-            if (score > alpha) {
-                alpha = score;
-            }
+            bestValue = Math.max(bestValue, score);
+            alpha = Math.max(alpha, score);
         }
         return bestValue;
     }
@@ -227,7 +194,7 @@ public class Engine{
         pvLength[ply] = ply;
 
         if (depth <= 0) {
-            int score = QSearch(board, alpha, beta, ply);
+            int score = QSearch(board, alpha, beta, ply, timeManager);
             return new MinimaxInfo(score, null);
         }
 
@@ -236,21 +203,26 @@ public class Engine{
             return new MinimaxInfo(0, null);
         }
 
-        // Draw detection, not at the root: it has to return a move even if the position occurred before
-        if (ply > 0 && (board.isDraw())) {
+        boolean isKingAttacked = board.isKingAttacked();
+        if (ply > 0 && Helper.isRuleDraw(board)) {
+            // A mating move on the hundredth halfmove still wins.
+            int score = isKingAttacked && board.isMated() ? -MATE_SCORE + ply : 0;
+            return new MinimaxInfo(score, null);
+        }
+        if (!isKingAttacked && !Helper.hasLegalMove(board)) {
             return new MinimaxInfo(0, null);
         }
-        // Checkmate detection
-        if (board.isMated()) {
-            return new MinimaxInfo(-MATE_SCORE + ply, null);
-        }
 
+        // The position key omits the halfmove clock. If the fifty-move rule
+        // is within reach, a cached move can still order moves but its score
+        // cannot be shared between different clocks.
+        boolean clockSensitive = Helper.isClockSensitive(board, depth, MAX_CHECK_EXTENSIONS - numExtension);
         // Transposition table lookup
         TranspositionTable.Entry entry = TT.getEntry(board.getZobristKey());
         // Add pv node condition, we should only return early if non-pv (less important nodes)
-        if (entry != null && entry.depth >= depth && ply > 0
+        if (!clockSensitive && entry != null && entry.depth >= depth && ply > 0
                 && beta - alpha == 1) {
-            int entryValue = scoreFromTT(entry.value, ply);
+            int entryValue = Helper.scoreFromTT(entry.value, ply);
             Move entryMove = entry.move;
             int entryDepth = entry.depth;
             // Adjust the bestValue based on the flag
@@ -262,9 +234,6 @@ public class Engine{
                 return new MinimaxInfo(entryValue, entryMove, entryDepth);
             }
         }
-
-        //Pruning params
-        boolean isKingAttacked = board.isKingAttacked();
 
         // Internal Iterative Reduction:
         // Just reduce depth if no move is found in TT, probably a bad branch
@@ -285,7 +254,8 @@ public class Engine{
         int futilityMargin = 150 * depth;
         //If your score is so good you can take a big hit and still get the beta cutoff (exclusive), no need to search deeper
         //Only apply when we are at a relatively lower depths, at deeper depths there are more tactical nuances
-        if (depth < 6 && staticEval - futilityMargin > beta
+        // Static margins cannot account for a draw forced by the halfmove clock.
+        if (ply > 0 && !clockSensitive && depth < 6 && staticEval - futilityMargin > beta
                 && !isKingAttacked && Math.abs(beta) < MATE_BOUND){
             return new MinimaxInfo(staticEval,null);
         }
@@ -299,22 +269,25 @@ public class Engine{
             - the score + margin can't raise alpha
             - null window move
          */
-        boolean isFutile = !isKingAttacked && depth <=3
+        boolean isFutile = !clockSensitive && !isKingAttacked && depth <= 3
                 && Math.abs(alpha) < MATE_BOUND
                 && staticEval + 100 + 100 * depth <= alpha && beta - alpha == 1;
 
         //Null move pruning
         // If you skip a turn and still manage to obtain a beta cutoff then we don't need to search further
-        if (depth > 2  && beta <= staticEval
-                && !isKingAttacked && boardHelper.nullMovePruning(board)
-        ){
+        if (ply > 0 && depth > 2 && beta <= staticEval && !isKingAttacked
+                && !clockSensitive && Math.abs(beta) < MATE_BOUND
+                && boardHelper.nullMovePruning(board)){
             // stockfish style reduction
             int R = 3 + depth / 4 + Math.min((staticEval - beta) / 200, 3);
             nnueEval.doNullMove(board);
+            // chesslib counts a pass as a reversible halfmove. Keep repetition
+            // detection inside this hypothetical line. Undo restores the clock.
+            board.setHalfMoveCounter(0);
             MinimaxInfo childInfo = Search(board, -beta, -(beta - 1), depth - 1 - R, ply + 1, timeManager, numExtension);
             int score = -childInfo.state_value;
-            //Move move = childInfo.move;
             nnueEval.undoMove(board);
+            if (timeManager.shouldCancel()) return new MinimaxInfo(0, null);
             // Beta cutoff, return the score immediately
             if (score >= beta){
                 return new MinimaxInfo(score >= MATE_BOUND ? beta : score, null);
@@ -336,7 +309,7 @@ public class Engine{
         int captureCount = 0;
 
         // Main search loop
-        for (Move move : moveGenerator(board, false, ply)) {
+        for (Move move : boardHelper.generateMoves(board, TT, ply, false)) {
             if (!board.isMoveLegal(move, true)) continue;
             anyLegal = true;
             // check move type
@@ -359,7 +332,7 @@ public class Engine{
              Move extension:
              If our king is under attack extend the search by +1 depth but we shouldn't extend pass 16 ply because of time
              */
-            int extension = numExtension < 16 && isKingAttacked ? 1 : 0;
+            int extension = numExtension < MAX_CHECK_EXTENSIONS && isKingAttacked ? 1 : 0;
             MinimaxInfo childInfo;
             int score;
             moveCounter++;
@@ -437,35 +410,10 @@ public class Engine{
             // Beta cutoff, the tree is pruned, no further nodes will be explored
             if (score >= beta) {
                 TOTAL_PRUNES++;
-                // add history heuristics here
-                int side = board.getSideToMove().ordinal();
-                int bonus = Math.min(depth * depth, 6000);
                 if (isQuiet) {
-                    /*
-                    int side = board.getSideToMove().ordinal();
-                    int bonus = Math.min(depth * depth, 6000);
-                     */
-                    boardHelper.updateHistory(side, move, bonus, false);
-
-                    // malus for quiets that were tried and failed
-                    for (int i = 0; i < quietCount; i++) {
-                        boardHelper.updateHistory(side, quietsTried[i], -bonus, false);
-                    }
-
-                    /*
-                    Storing killer moves based on ply, replacing killer moves by latest beta cutoff
-                     */
-                    if (!move.equals(boardHelper.killerMoves[0][ply])) {
-                        boardHelper.killerMoves[1][ply] = boardHelper.killerMoves[0][ply];
-                        boardHelper.killerMoves[0][ply] = move;
-                    }
-
-                }
-                else if (isCapture) {
-                    boardHelper.updateHistory(side, move, bonus, true);
-                    for (int i = 0; i < captureCount; i++) {
-                        boardHelper.updateHistory(side, capturesTried[i], -bonus, true);
-                    }
+                    boardHelper.recordCutoff(board, move, depth, ply, false, quietsTried, quietCount);
+                } else if (isCapture) {
+                    boardHelper.recordCutoff(board, move, depth, ply, true, capturesTried, captureCount);
                 }
                 break;
             }
@@ -489,30 +437,10 @@ public class Engine{
         } else {
             flag = FLAG.UPPER;
         }
-        TT.store(board.getZobristKey(),  depth, scoreToTT(bestValue, ply), flag, bestMove);
+        // Depth zero keeps the ordering move, but cannot satisfy a score probe
+        // (depth zero enters quiescence before the table lookup).
+        TT.store(board.getZobristKey(), clockSensitive ? 0 : depth, Helper.scoreToTT(bestValue, ply), flag, bestMove);
         return new MinimaxInfo(bestValue, bestMove, depth);
-    }
-
-    // Mate scores count plies from the root of the search, but a stored position can be reached again at another ply
-    // or in a later search, so the table holds them counted from the position itself
-    private static int scoreToTT(int score, int ply){
-        if (score >= MATE_BOUND){
-            return score + ply;
-        }
-        if (score <= -MATE_BOUND){
-            return score - ply;
-        }
-        return score;
-    }
-
-    private static int scoreFromTT(int score, int ply){
-        if (score >= MATE_BOUND){
-            return score - ply;
-        }
-        if (score <= -MATE_BOUND){
-            return score + ply;
-        }
-        return score;
     }
 
     public static void main(String[] args){
