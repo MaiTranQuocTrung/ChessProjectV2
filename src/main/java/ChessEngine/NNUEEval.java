@@ -36,7 +36,7 @@ public class NNUEEval {
     // Run with -Dnnue.verify=true to compare every evaluation with a full recomputation (slow, for debugging)
     private static final boolean VERIFY = Boolean.getBoolean("nnue.verify");
     // Fraction of the material gap (in centipawns) added to the NNUE score: MAT_SCALE / 16.
-    private static final int MAT_SCALE = 2;
+    private static final int MAT_SCALE = 4;
     private static final int PAWN_CP = 100;
     private static final int KNIGHT_CP = 320;
     private static final int BISHOP_CP = 330;
