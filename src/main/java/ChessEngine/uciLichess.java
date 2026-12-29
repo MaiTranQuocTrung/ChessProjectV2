@@ -58,6 +58,11 @@ public class uciLichess {
                         long timeSearch = timeManagement(board, input);
                         // Running my engine
                         Engine.MinimaxInfo engine_choice = engine.Think(board, timeSearch);
+                        if (engine_choice.move == null) {
+                            writer.write("bestmove 0000\n");
+                            writer.flush();
+                            break;
+                        }
                         //Getting move
                         Move bestMove = engine_choice.move;
                         int engine_state_value = engine_choice.state_value;

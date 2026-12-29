@@ -9,6 +9,11 @@ import java.util.List;
 
 
 public class Helper {
+    static final int MATE_SCORE = 1000000;
+    // Scores this close to MATE_SCORE are mates, the difference being the number of plies
+    static final int MATE_BOUND = MATE_SCORE - 1000;
+    private static final int FIFTY_MOVE_PLIES = 100;
+
     SimpleEval simpleEval = new SimpleEval();
     private Move idMove;
     public Move [][] killerMoves = new Move[2][100];
@@ -39,8 +44,25 @@ public class Helper {
         }
     }
 
+    // Record killers, history heuristic and decay
+    void recordCutoff(Board board, Move move, int depth, int ply, boolean capture, Move[] tried, int count) {
+        int side = board.getSideToMove().ordinal();
+        int bonus = Math.min(depth * depth, 6000);
+        updateHistory(side, move, bonus, capture);
+        for (int i = 0; i < count; i++) {
+            updateHistory(side, tried[i], -bonus, capture);
+        }
+        if (!capture && !move.equals(killerMoves[0][ply])) {
+            killerMoves[1][ply] = killerMoves[0][ply];
+            killerMoves[0][ply] = move;
+        }
+    }
+
     //Null move pruning
     public boolean nullMovePruning(Board board){
+        if (!board.getBackup().isEmpty() && board.getBackup().getLast().getMove() == Constants.emptyMove) {
+            return false;
+        }
         // King's bitboard
         long kingBitboard = board.getBitboard(Piece.make(board.getSideToMove(), PieceType.KING));
         // Pawn's bitboard
@@ -66,6 +88,60 @@ public class Helper {
         // En passant: a pawn changes file onto an empty square
         return originPiece != Piece.NONE && originPiece.getPieceType() == PieceType.PAWN
                 && destinationPiece == Piece.NONE && origin.getFile() != destination.getFile();
+    }
+
+    List<Move> generateMoves(Board board, TranspositionTable tt, int ply, boolean tactical) {
+        if (!tactical) {
+            // Quiescence can search evasions past the last killer slot.
+            int orderingPly = Math.min(ply, killerMoves[0].length - 1);
+            return sortMoves(board, board.pseudoLegalMoves(), tt, orderingPly, false);
+        }
+        // chesslib's capture generator excludes non-capturing promotions.
+        boolean white = board.getSideToMove() == Side.WHITE;
+        long pawns = board.getBitboard(white ? Piece.WHITE_PAWN : Piece.BLACK_PAWN);
+        long promotionRank = Bitboard.getRankbb(white ? Rank.RANK_7 : Rank.RANK_2);
+        List<Move> moves;
+        if ((pawns & promotionRank) != 0) {
+            moves = board.pseudoLegalMoves();
+            moves.removeIf(m -> m.getPromotion() == Piece.NONE && !isCapture(board, m));
+        } else {
+            moves = board.pseudoLegalCaptures();
+        }
+        return sortMoves(board, moves, tt, ply, true);
+    }
+
+    // Called outside check. One legal pawn push or king step disproves stalemate
+    // without generating and testing every move at each quiescence node.
+    static boolean hasLegalMove(Board board) {
+        Side side = board.getSideToMove();
+        boolean white = side == Side.WHITE;
+        long pawns = board.getBitboard(white ? Piece.WHITE_PAWN : Piece.BLACK_PAWN);
+        long pushes = (white ? pawns << 8 : pawns >>> 8) & ~board.getBitboard();
+        if (pushes != 0) {
+            int to = Long.numberOfTrailingZeros(pushes);
+            Square from = Square.squareAt(to + (white ? -8 : 8));
+            // Only king safety matters here, including a push onto the last rank.
+            if (board.isMoveLegal(new Move(from, Square.squareAt(to)), false)) return true;
+        }
+        Square king = board.getKingSquare(side);
+        long targets = Bitboard.getKingAttacks(king, ~board.getBitboard(side));
+        while (targets != 0) {
+            Square to = Square.squareAt(Long.numberOfTrailingZeros(targets));
+            if (board.isMoveLegal(new Move(king, to), false)) return true;
+            targets &= targets - 1;
+        }
+        for (Move move : board.pseudoLegalMoves()) {
+            if (board.isMoveLegal(move, false)) return true;
+        }
+        return false;
+    }
+
+    static boolean isRuleDraw(Board board) {
+        return board.getHalfMoveCounter() >= FIFTY_MOVE_PLIES || board.isInsufficientMaterial() || board.isRepetition();
+    }
+
+    static boolean isClockSensitive(Board board, int depth, int remainingExtensions) {
+        return board.getHalfMoveCounter() + depth + remainingExtensions >= FIFTY_MOVE_PLIES;
     }
 
     public List<Move> sortMoves(Board board, List<Move> moves, TranspositionTable tt, int ply, boolean qSearch){
@@ -205,6 +281,28 @@ public class Helper {
             };
         }
         return value;
+    }
+
+    // Mate scores count plies from the root of the search, but a stored position can be reached again at another ply
+    // or in a later search, so the table holds them counted from the position itself
+    static int scoreToTT(int score, int ply){
+        if (score >= MATE_BOUND){
+            return score + ply;
+        }
+        if (score <= -MATE_BOUND){
+            return score - ply;
+        }
+        return score;
+    }
+
+    static int scoreFromTT(int score, int ply){
+        if (score >= MATE_BOUND){
+            return score - ply;
+        }
+        if (score <= -MATE_BOUND){
+            return score + ply;
+        }
+        return score;
     }
 
     //clear history
