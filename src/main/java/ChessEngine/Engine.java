@@ -221,6 +221,7 @@ public class Engine{
         // is within reach, a cached move can still order moves but its score
         // cannot be shared between different clocks.
         boolean clockSensitive = Helper.isClockSensitive(board, depth, MAX_CHECK_EXTENSIONS - numExtension);
+        // null window condition
         boolean cutProbe = ply > 0 && beta == alpha + 1;
         // Transposition table lookup
         TranspositionTable.Entry entry = TT.getEntry(board.getZobristKey());
