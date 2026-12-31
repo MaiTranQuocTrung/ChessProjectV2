@@ -4,7 +4,6 @@ import com.github.bhlangonijr.chesslib.Board;
 import com.github.bhlangonijr.chesslib.CastleRight;
 import com.github.bhlangonijr.chesslib.Piece;
 import com.github.bhlangonijr.chesslib.PieceType;
-import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.Square;
 import com.github.bhlangonijr.chesslib.game.GameContext;
 import com.github.bhlangonijr.chesslib.move.Move;
@@ -16,9 +15,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /*
-NNUE evaluation, a (768 -> 1024)x2 -> 1 network trained on Lichess positions evaluated by Stockfish:
+NNUE evaluation with a learned piece-square table (PSQT):
+- The compact network keeps its 1024 neural units and adds 8 accumulator channels for the PSQT.
+- Material and square bonuses are already included in the network output.
 - Input: 768 neurons, one per (piece colour, piece type, square)
-- Accumulator: 1024 neurons seen from white and 1024 seen from black (board flipped, colours swapped),
+- Accumulator: 1032 channels per perspective (board flipped and colours swapped for Black),
   both perspectives use the same weights
 - Output: side to move's accumulator + other side's accumulator -> SCReLU -> centipawns for the side to move
 Efficient updates:
@@ -35,13 +36,6 @@ public class NNUEEval {
     private static final int MAX_CHANGES = 4;
     // Run with -Dnnue.verify=true to compare every evaluation with a full recomputation (slow, for debugging)
     private static final boolean VERIFY = Boolean.getBoolean("nnue.verify");
-    // Fraction of the material gap (in centipawns) added to the NNUE score: MAT_SCALE / 16.
-    private static final int MAT_SCALE = 4;
-    private static final int PAWN_CP = 100;
-    private static final int KNIGHT_CP = 320;
-    private static final int BISHOP_CP = 330;
-    private static final int ROOK_CP = 500;
-    private static final int QUEEN_CP = 900;
     // Loaded once and shared by every NNUEEval
     private static final Network network = loadNetwork();
 
@@ -98,21 +92,7 @@ public class NNUEEval {
         if (VERIFY && nnueEval != network.evaluateFull(board)){
             throw new IllegalStateException("NNUE accumulators out of sync with the board: " + board.getFen());
         }
-        Side side = board.getSideToMove();
-        int materialUs = material(board, side);
-        int materialThem = material(board, side.flip());
-        int eval = nnueEval + MAT_SCALE * (materialUs - materialThem) / 16;
-        return eval;
-    }
-
-    // Material in centipawns for one side. Kings are not counted.
-    private static int material(Board board, Side side){
-        boolean white = side == Side.WHITE;
-        return PAWN_CP * Long.bitCount(board.getBitboard(white ? Piece.WHITE_PAWN : Piece.BLACK_PAWN))
-                + KNIGHT_CP * Long.bitCount(board.getBitboard(white ? Piece.WHITE_KNIGHT : Piece.BLACK_KNIGHT))
-                + BISHOP_CP * Long.bitCount(board.getBitboard(white ? Piece.WHITE_BISHOP : Piece.BLACK_BISHOP))
-                + ROOK_CP * Long.bitCount(board.getBitboard(white ? Piece.WHITE_ROOK : Piece.BLACK_ROOK))
-                + QUEEN_CP * Long.bitCount(board.getBitboard(white ? Piece.WHITE_QUEEN : Piece.BLACK_QUEEN));
+        return nnueEval;
     }
 
     // Records the neurons the move switches on and off, must be called before the move is played

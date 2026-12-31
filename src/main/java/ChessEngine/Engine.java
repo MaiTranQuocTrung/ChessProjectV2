@@ -109,10 +109,11 @@ public class Engine{
                 if (alpha < score && score < beta) {
                     break;
                 }
-
+                // position is worse than the window, change lower bound
                 if (score <= alpha) {
                     alpha = (score <= -MATE_BOUND || aspirationWindow >= 400) ? -MATE_SCORE : score - aspirationWindow;
                 }
+                // position is better than the window, change upper bound
                 else {
                     //record the move if it's a mate in beta cutoff if it's not a mate, no matter how good it is don't
                     if (currChoice.move != null && score >= MATE_BOUND){
